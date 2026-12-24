@@ -1,0 +1,15 @@
+:root {
+  --brand: #0b6b7a;
+  --deep: #123640;
+  --ink: #132d34;
+  --text: #486067;
+  --line: #dce9e9;
+  --soft: #edf7f6;
+  --white: #ffffff;
+  --warm: #e6bb83;
+  --shadow: 0 14px 46px #1236400e;
+  --radius: 20px;
+  font-family: "Plus Jakarta Sans", var(--font-manrope), system-ui, sans-serif;
+  color: var(--ink);
+  font-synthesis: none;
+}
