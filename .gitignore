@@ -1,0 +1,38 @@
+# Dependencies
+node_modules/
+
+# Next.js build & output
+.next/
+out/
+build/
+
+# Environment files
+.env
+.env.local
+.env.*.local
+!.env.example
+
+# Vercel
+.vercel/
+
+# Logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# TypeScript & OS
+*.tsbuildinfo
+next-env.d.ts
+.DS_Store
+
+# Design reference archive & extracted files (not part of production bundle)
+HEAL-4D-Website-Preview.zip
+design-reference/
+
+# Temporary screenshots & local verification artifacts
+screenshots/
+test-results/
+playwright-report/
+.tmp/
