@@ -1162,6 +1162,10 @@ section[id] {
   font-weight: 700;
 }
 
+.form-status.is-error {
+  color: #a12e29;
+}
+
 .honey {
   position: absolute;
   left: -9999px;

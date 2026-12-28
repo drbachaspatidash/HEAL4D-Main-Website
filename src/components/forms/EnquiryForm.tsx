@@ -1,7 +1,7 @@
 "use client";
 
+import { usePathname } from "next/navigation";
 import {
-  useEffect,
   useRef,
   useState,
   useSyncExternalStore,
@@ -9,6 +9,10 @@ import {
   type RefObject,
 } from "react";
 import { submitEnquiry } from "@/lib/enquiry";
+import {
+  clearConsumedAttribution,
+  getAttributionForSubmission,
+} from "@/lib/utm";
 import {
   isApprovedInterest,
   validateEnquiryField,
@@ -19,10 +23,11 @@ import {
   type EnquiryFieldErrors,
   type EnquiryFieldName,
   type EnquiryFormValues,
+  type EnquirySourceForm,
 } from "@/types/enquiry";
 
 interface EnquiryFormProps {
-  idPrefix: "lead" | "popup";
+  idPrefix: EnquirySourceForm;
   preselectedInterest?: string;
   preselectRevision?: number;
   syncUrlInterest?: boolean;
@@ -36,6 +41,13 @@ const INITIAL_VALUES: EnquiryFormValues = {
   interest: "",
   website: "",
 };
+
+const FIELD_ORDER: readonly EnquiryFieldName[] = [
+  "name",
+  "phone",
+  "email",
+  "interest",
+];
 
 function subscribeToUrl(): () => void {
   return () => {};
@@ -57,18 +69,21 @@ export function EnquiryForm({
   syncUrlInterest = false,
   nameInputRef,
 }: EnquiryFormProps) {
+  const pathname = usePathname();
+
   const [values, setValues] = useState<EnquiryFormValues>(INITIAL_VALUES);
   const [interestTouched, setInterestTouched] = useState(false);
   const [appliedRevision, setAppliedRevision] = useState(0);
   const [errors, setErrors] = useState<EnquiryFieldErrors>({});
   const [status, setStatus] = useState("");
+  const [statusIsError, setStatusIsError] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const localNameRef = useRef<HTMLInputElement | null>(null);
   const phoneRef = useRef<HTMLInputElement | null>(null);
   const emailRef = useRef<HTMLInputElement | null>(null);
   const interestRef = useRef<HTMLSelectElement | null>(null);
-  const submitCooldownRef = useRef<number | null>(null);
+  const submittingRef = useRef(false);
 
   const resolvedNameRef = nameInputRef ?? localNameRef;
 
@@ -85,6 +100,7 @@ export function EnquiryForm({
       setInterestTouched(true);
       setErrors((prev) => ({ ...prev, interest: undefined }));
       setStatus("");
+      setStatusIsError(false);
     }
   }
 
@@ -92,20 +108,13 @@ export function EnquiryForm({
     ? values.interest
     : values.interest || urlSuggestedInterest;
 
-  useEffect(() => {
-    return () => {
-      if (submitCooldownRef.current !== null) {
-        window.clearTimeout(submitCooldownRef.current);
-      }
-    };
-  }, []);
-
   const handleFieldChange = (field: EnquiryFieldName, nextValue: string) => {
     if (field === "interest") {
       setInterestTouched(true);
     }
     setValues((prev) => ({ ...prev, [field]: nextValue }));
     setStatus("");
+    setStatusIsError(false);
 
     if (errors[field]) {
       const nextError = validateEnquiryField(field, nextValue);
@@ -135,13 +144,12 @@ export function EnquiryForm({
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (isSubmitting) return;
-
-    setStatus("");
-
-    if (values.website.trim().length > 0) {
+    if (submittingRef.current || isSubmitting) {
       return;
     }
+
+    setStatus("");
+    setStatusIsError(false);
 
     const trimmedValues: EnquiryFormValues = {
       name: values.name.trim(),
@@ -151,29 +159,79 @@ export function EnquiryForm({
       website: values.website,
     };
 
-    setValues(trimmedValues);
-    setInterestTouched(true);
+    const isHoneypotPopulated = trimmedValues.website.trim().length > 0;
 
-    const validation = validateEnquiryForm(trimmedValues);
-    if (!validation.isValid) {
-      setErrors(validation.errors);
-      if (validation.firstInvalidField) {
-        focusField(validation.firstInvalidField);
+    if (!isHoneypotPopulated) {
+      setValues(trimmedValues);
+      setInterestTouched(true);
+
+      const validation = validateEnquiryForm(trimmedValues);
+      if (!validation.isValid) {
+        setErrors(validation.errors);
+        if (validation.firstInvalidField) {
+          focusField(validation.firstInvalidField);
+        }
+        return;
       }
-      return;
     }
 
     setErrors({});
+    submittingRef.current = true;
     setIsSubmitting(true);
 
+    const attributionContext = getAttributionForSubmission();
+
     try {
-      const result = await submitEnquiry(trimmedValues);
-      setStatus(result.message);
+      const result = await submitEnquiry({
+        values: trimmedValues,
+        sourceForm: idPrefix,
+        route: pathname || "/",
+        attribution: attributionContext.attribution,
+      });
+
+      switch (result.status) {
+        case "verified_saved": {
+          clearConsumedAttribution(attributionContext);
+          setValues(INITIAL_VALUES);
+          setInterestTouched(true);
+          setErrors({});
+          setStatus(result.message);
+          setStatusIsError(false);
+          break;
+        }
+        case "honeypot_ignored": {
+          // Backend anti-spam accepted without persisting: do not treat as saved
+          // lead and do not clear any stored UTM attribution.
+          setStatus(result.message);
+          setStatusIsError(false);
+          break;
+        }
+        case "validation_error": {
+          setErrors(result.fieldErrors);
+          const firstErrorField = FIELD_ORDER.find(
+            (field) => Boolean(result.fieldErrors[field])
+          );
+          if (firstErrorField) {
+            focusField(firstErrorField);
+          }
+          setStatus(result.message);
+          setStatusIsError(true);
+          break;
+        }
+        case "identity_conflict":
+        case "service_unavailable":
+        case "timeout":
+        case "network_error":
+        case "server_error":
+        case "malformed_response": {
+          setStatus(result.message);
+          setStatusIsError(true);
+          break;
+        }
+      }
     } finally {
-      submitCooldownRef.current = window.setTimeout(() => {
-        setIsSubmitting(false);
-        submitCooldownRef.current = null;
-      }, 350);
+      submittingRef.current = false;
+      setIsSubmitting(false);
     }
   };
 
@@ -181,7 +239,6 @@ export function EnquiryForm({
     <form className="enquiry-form" noValidate onSubmit={handleSubmit}>
       <h3>Request program information</h3>
       <p className="form-note">
-        UI demo only. No details are sent or stored.{" "}
         <span aria-hidden="true">*</span> Required fields.
       </p>
 
@@ -305,10 +362,19 @@ export function EnquiryForm({
         />
       </div>
 
-      <button className="button" type="submit" disabled={isSubmitting}>
-        Request information
+      <button
+        className="button"
+        type="submit"
+        disabled={isSubmitting}
+        aria-busy={isSubmitting}
+      >
+        {isSubmitting ? "Submitting..." : "Request information"}
       </button>
-      <p className="form-status" role="status" aria-live="polite">
+      <p
+        className={statusIsError ? "form-status is-error" : "form-status"}
+        role="status"
+        aria-live="polite"
+      >
         {status}
       </p>
     </form>

@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import localFont from "next/font/local";
-import type { ReactNode } from "react";
+import { Suspense, type ReactNode } from "react";
+import { UtmCapture } from "@/components/UtmCapture";
 import { EnquiryProvider } from "@/components/forms/EnquiryProvider";
 import { Footer } from "@/components/layout/Footer";
 import { Header } from "@/components/layout/Header";
@@ -61,6 +62,9 @@ export default function RootLayout({ children }: { children: ReactNode }) {
           Skip to content
         </a>
         <EnquiryProvider>
+          <Suspense fallback={null}>
+            <UtmCapture />
+          </Suspense>
           <Header />
           <main id="main">{children}</main>
           <Footer />
